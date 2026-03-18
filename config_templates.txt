@@ -1,0 +1,778 @@
+# Config templates: for updated Detailed Design + RSVP-TE
+# This is specific to IXR routers
+
+#Outstanding tasks
+'''
+    - NSP configs: netconf, gnmi
+    3.1.3
+
+'''
+
+#---------------------------------------------------------------------------------------------------------
+#Port Template
+
+if router_model == 'ixr':
+    conn_id = "1/1/" + connector
+    port_id = conn_id + "/1"
+if router_model == 'sar':
+    conn_id = connector
+    port_id = connector
+breakout = "c1-" + port_speed
+
+
+# IXR
+/configure port {{conn_id}} admin-state enable
+/configure port {{conn_id}} connector breakout {{breakout}}
+/configure port {{conn_id}} description "{{port_desc}}"
+
+/configure port {{port_id}} admin-state enable
+/configure port {{port_id}} description "{{port_desc}}"
+/configure port {{port_id}} ethernet mode network
+/configure port {{port_id}} ethernet encap-type null
+/configure port {{port_id}} ethernet hold-time up 5
+/configure port {{port_id}} ethernet ssm admin-state enable
+/configure port {{port_id}} ethernet egress port-qos-policy policy-name "PORT-QOS"
+/configure port {{port_id}} ethernet lldp dest-mac nearest-bridge notification true
+/configure port {{port_id}} ethernet lldp dest-mac nearest-bridge receive true
+/configure port {{port_id}} ethernet lldp dest-mac nearest-bridge transmit true
+/configure port {{port_id}} ethernet lldp dest-mac nearest-bridge tx-tlvs port-desc true
+/configure port {{port_id}} ethernet lldp dest-mac nearest-bridge tx-tlvs sys-name true
+/configure port {{port_id}} ethernet lldp dest-mac nearest-bridge tx-tlvs sys-desc true
+/configure port {{port_id}} ethernet lldp dest-mac nearest-bridge tx-tlvs sys-cap true
+/configure port {{port_id}} ethernet lldp dest-mac nearest-bridge tx-mgmt-address system admin-state enable
+
+# SAR
+#--------------------------------------------------
+/configure port {{port_id}}
+        description "{{port_desc}}"
+        ethernet
+            mode network
+            mtu 9212
+            network
+                queue-policy "4000"
+            exit
+            lldp
+                dest-mac nearest-bridge
+                    admin-status tx-rx
+                    notification
+                    tx-tlvs port-desc sys-name sys-desc sys-cap
+                    tx-mgmt-address system
+                    port-id-subtype tx-if-alias
+                exit
+            exit
+            ssm
+                no shutdown
+            exit
+        exit
+        no shutdown
+#--------------------------------------------------
+
+
+
+#LAG Template
+lag_name = "lag-NW-" + peer_router
+lag_desc = "from {{router_name}} to {{peer_router}}"
+local_ip = "10.253.224.0"
+peer_ip = "10.253.224.0"
+
+# IXR
+/configure lag "{{lag_name}}" admin-state enable
+/configure lag "{{lag_name}}" description "{{lag_desc}}"
+/configure lag "{{lag_name}}" encap-type null
+/configure lag "{{lag_name}}" mode network
+/configure { lag "{{lag_name}}" port {{port_id}} }
+/configure lag "{{lag_name}}" bfd-liveness ipv4 admin-state enable
+/configure lag "{{lag_name}}" bfd-liveness ipv4 receive-interval 10
+/configure lag "{{lag_name}}" bfd-liveness ipv4 transmit-interval 10
+/configure lag "{{lag_name}}" bfd-liveness ipv4 local-ip-address {{local_ip}}
+/configure lag "{{lag_name}}" bfd-liveness ipv4 remote-ip-address {{peer_ip}}
+
+# SAR
+#--------------------------------------------------
+
+if port 1/1/X:
+    lag_name = '1'
+else lag_name = '2'
+
+/configure lag {{lag_name}}
+        description "{{lag_desc}}"
+        mode network
+        port {{port_id}} sub-group 1
+        bfd
+            family ipv4
+                local-ip-address {{local_ip}}
+                receive-interval 10
+                remote-ip-address {{peer_ip}}
+                transmit-interval 10
+                no shutdown
+            exit
+        exit
+        no shutdown
+    exit
+#--------------------------------------------------
+
+
+# IXR Router Base Template
+l3_intf = "To_{{peer_router}}-{{peer_port}}"
+l3_intf_desc = "NETW L3 " + l3_intf
+#nsid_index
+
+/configure router "Base" autonomous-system 65000
+/configure router "Base" router-id {{system_ip}}
+/configure router "Base" interface "system" admin-state enable
+/configure router "Base" interface "system" ipv4 primary address {{system_ip}}
+/configure router "Base" interface "system" ipv4 primary prefix-length 32
+
+/configure router "Base" interface {{l3_intf}} admin-state enable
+/configure router "Base" interface {{l3_intf}} description {{l3_intf_desc}}
+/configure router "Base" interface {{l3_intf}} port {{lag_name}}
+/configure router "Base" interface {{l3_intf}} egress qos percent-agg-rate pir 100.0
+/configure router "Base" interface {{l3_intf}} egress qos percent-agg-rate cir 100.0
+/configure router "Base" interface {{l3_intf}} ingress qos network-ingress policy-name "NW-INGRESS-POLICERS"
+/configure router "Base" interface {{l3_intf}} ipv4 primary address {{local_ip}}
+/configure router "Base" interface {{l3_intf}} ipv4 primary prefix-length 31
+
+/configure router "Base" mpls interface {{l3_intf}} admin-state enable
+/configure router "Base" rsvp interface {{l3_intf}} admin-state enable
+/configure router "Base" rsvp interface {{l3_intf}} authentication-keychain RSVP-KEYCHAIN
+
+/configure router "Base" isis 0 interface {{l3_intf}} admin-state enable
+/configure router "Base" isis 0 interface {{l3_intf}} interface-type point-to-point
+
+# SAR Router BASE Template
+configure router Base
+		autonomous-system 65000
+		router-id {{system_ip}}
+        isis 0         
+            level-capability level-2
+            area-id 49.0000       
+            auth-keychain "ISIS-AUTH"
+            traffic-engineering
+            reference-bandwidth 1000000000
+            level 2                        
+                wide-metrics-only
+            exit
+            timers
+                spf-wait 2000 spf-initial-wait 50 spf-second-wait 100        
+            interface "system"
+                passive
+                no shutdown
+            exit
+            no shutdown
+        exit
+/configuration
+    router Base
+        mpls
+            no shutdown
+            interface "system"
+                no shutdown
+            exit
+        exit
+    exit
+/configuration
+    router Base
+        rsvp
+            no shutdown
+            interface "system"
+                no shutdown
+            exit
+        exit
+    exit
+/configure 
+    router Base
+        ldp
+            no shutdown
+        exit
+    exit
+
+
+# Router interfaces
+configure router Base
+        interface "{{l3_intf}}"
+            description "{{l3_intf_desc}}"
+            address {{local_ip}}/31
+			port {{lag_name}}
+            qos 3000
+            no shutdown
+        exit
+        isis 0
+            interface "{{l3_intf}}"
+                interface-type point-to-point 
+                bfd-enable ipv4
+                no shutdown
+            exit
+            no shutdown
+        exit
+/configuration
+    router Base
+        mpls
+            interface "{{l3_intf}}”
+                no shutdown
+            exit
+        exit
+    exit
+/configuration
+    router Base
+        rsvp
+            interface "{{l3_intf}}”
+              auth-keychain "RSVP-KEYCHAIN"
+                no shutdown
+            exit
+        exit
+    exit
+
+#--------------------------------------------------
+
+# Sync E  and PTP Template
+
+sync_e_port = ref1 or ref2 or na
+
+/configure system central-frequency-clock ql-selection true
+/configure system central-frequency-clock revert true
+/configure system central-frequency-clock ref-order first ref1
+/configure system central-frequency-clock ref-order second ref2
+/configure system central-frequency-clock ptp admin-state enable
+/configure system central-frequency-clock ref1 admin-state enable
+/configure system central-frequency-clock ref1 source-port 1/1/c6/1
+/configure system central-frequency-clock ref2 admin-state enable
+/configure system central-frequency-clock ref2 source-port 1/1/c5/1
+
+/configure system ptp admin-state enable
+/configure system ptp clock-type boundary
+/configure system ptp profile g8275dot1-2014
+/configure system ptp port 1/1/c5/1 admin-state enable
+/configure system ptp port 1/1/c5/1 master-only true
+/configure system ptp port 1/1/c6/1 admin-state enable
+/configure system ptp port 1/1/c6/1 master-only false
+
+
+# IXR General Template
+/configure card 1 admin-state enable
+/configure card 1 mda 1 sync-e true
+/configure card 1 mda 1 admin-state enable
+/configure port A/gnss admin-state disable
+
+/configure system management-interface configuration-mode model-driven
+/configure system management-interface cli md-cli auto-config-save true
+
+/configure system security aaa remote-servers radius accounting true
+/configure system security aaa remote-servers radius authorization true
+/configure system security aaa remote-servers radius server 1 address 172.23.32.15
+/configure system security aaa remote-servers radius server 1 secret "a3GdXccmLIASkq0f8O1+bqMs1vsR8pK4lm1+nzYJ hash2"
+/configure system security aaa user-template radius-default restricted-to-home false
+/configure system security aaa user-template radius-default save-when-restricted false
+
+
+
+/configure router "Base" mpls admin-state enable
+/configure router "Base" rsvp admin-state enable
+/configure router "Base" lsp-bfd bfd-sessions 100
+/configure bfd bfd-template "BFD-RSVP-LSP"
+
+/configure router "Base" mpls-labels sr-labels start 19000
+/configure router "Base" mpls-labels sr-labels end 28999
+delete /configure router "Base" mpls-labels reserved-label-block "BSID-SRLB" start-label 29000
+delete /configure router "Base" mpls-labels reserved-label-block "BSID-SRLB" end-label 33999
+/configure router "Base" mpls-labels reserved-label-block "EVPN-ING-BUM-SRLB" start-label 34000
+/configure router "Base" mpls-labels reserved-label-block "EVPN-ING-BUM-SRLB" end-label 34999
+
+/configure router "Base" sgt-qos dscp application bgp dscp nc2
+/configure router "Base" sgt-qos dscp application rsvp dscp nc2
+/configure router "Base" sgt-qos dscp application bfd dscp nc2
+/configure router "Base" sgt-qos dscp dscp-map nc2 fc nc
+/configure router "Base" sgt-qos dot1p application arp dot1p nc
+/configure router "Base" sgt-qos dot1p application isis dot1p nc
+
+/configure system security keychains keychain "ISIS-AUTH" description "ISIS-KEYCHAIN"
+/configure system security keychains keychain "ISIS-AUTH" receive entry 10 authentication-key "25eSovNdI7UJbtKPKwCgz24izwwn++rwpAGUw92MMSRg hash2"
+/configure system security keychains keychain "ISIS-AUTH" receive entry 10 algorithm hmac-sha-256
+/configure system security keychains keychain "ISIS-AUTH" receive entry 10 begin-time 2024-12-31T12:00:00.0Z
+/configure system security keychains keychain "ISIS-AUTH" receive entry 10 tolerance 600
+/configure system security keychains keychain "ISIS-AUTH" receive entry 20 authentication-key "rBHtOrAsg94/rrtCVn/nijdbC02cg7pLYSjeaCf4Vtd6 hash2"
+/configure system security keychains keychain "ISIS-AUTH" receive entry 20 algorithm hmac-sha-256
+/configure system security keychains keychain "ISIS-AUTH" receive entry 20 begin-time 2025-07-31T13:00:00.0Z
+/configure system security keychains keychain "ISIS-AUTH" receive entry 20 tolerance 600
+/configure system security keychains keychain "ISIS-AUTH" send entry 10 authentication-key "25eSovNdI7UJbtKPKwCgz5fpmnDvW/WPqN/YAAPskQpK hash2"
+/configure system security keychains keychain "ISIS-AUTH" send entry 10 algorithm hmac-sha-256
+/configure system security keychains keychain "ISIS-AUTH" send entry 10 begin-time 2024-12-31T12:00:00.0Z
+/configure system security keychains keychain "ISIS-AUTH" send entry 20 authentication-key "rBHtOrAsg94/rrtCVn/nihldAxJsV0qNkWjx3ZalqUwr hash2"
+/configure system security keychains keychain "ISIS-AUTH" send entry 20 algorithm hmac-sha-256
+/configure system security keychains keychain "ISIS-AUTH" send entry 20 begin-time 2025-07-31T13:00:00.0Z
+
+
+/configure router "Base" isis 0 admin-state enable
+/configure router "Base" isis 0 authentication-keychain "ISIS-AUTH"
+/configure router "Base" isis 0 csnp-authentication true
+/configure router "Base" isis 0 psnp-authentication true
+/configure router "Base" isis 0 csnp-authentication authentication-keychain "ISIS-AUTH"
+/configure router "Base" isis 0 psnp-authentication authentication-keychain "ISIS-AUTH"
+/configure router "Base" isis 0 advertise-router-capability as
+/configure router "Base" isis 0 hello-authentication true
+/configure router "Base" isis 0 hello-authentication authentication-keychain "ISIS-AUTH"
+/configure router "Base" isis 0 level-capability 2
+/configure router "Base" isis 0 reference-bandwidth 1000000000
+/configure router "Base" isis 0 traffic-engineering true
+/configure router "Base" isis 0 loopfree-alternate ti-lfa
+/configure router "Base" isis 0 area-address 49.0000
+/configure router "Base" isis 0 overload-on-boot timeout 900
+/configure router "Base" isis 0 timers spf-wait spf-max-wait 2000
+/configure router "Base" isis 0 timers spf-wait spf-initial-wait 50
+/configure router "Base" isis 0 timers spf-wait spf-second-wait 100
+/configure router "Base" isis 0 timers lsp-wait lsp-max-wait 5000
+/configure router "Base" isis 0 timers lsp-wait lsp-initial-wait 10
+/configure router "Base" isis 0 timers lsp-wait lsp-second-wait 1000
+/configure router "Base" { isis 0 traffic-engineering-options application-link-attributes }
+/configure router "Base" isis 0 segment-routing admin-state enable
+/configure router "Base" isis 0 segment-routing adj-sid-hold 300
+/configure router "Base" isis 0 segment-routing prefix-sid-range global
+
+/configure router "Base" isis 0 interface "system" admin-state enable
+/configure router "Base" isis 0 interface "system" ipv4-node-sid index {{nsid_index}}
+/configure router "Base" isis 0 level 2 wide-metrics-only true
+
+
+/configure oam-pm bin-group 10 admin-state enable
+/configure oam-pm bin-group 10 bin-type fd bin 1 lower-bound 1000
+/configure oam-pm bin-group 10 bin-type fd bin 2 lower-bound 6500
+/configure oam-pm bin-group 10 bin-type fd bin 3 lower-bound 8500
+/configure oam-pm bin-group 10 bin-type fd bin 4 lower-bound 9250
+/configure oam-pm bin-group 10 bin-type fd bin 5 lower-bound 10000
+/configure oam-pm bin-group 10 bin-type fd bin 6 lower-bound 10500
+/configure oam-pm bin-group 10 bin-type fd bin 7 lower-bound 11000
+/configure oam-pm bin-group 10 bin-type fd bin 8 lower-bound 12500
+/configure oam-pm bin-group 10 bin-type fd bin 9 lower-bound 20000
+/configure oam-pm bin-group 20 admin-state enable
+/configure oam-pm bin-group 20 bin-type fdr bin 1 lower-bound 1000
+/configure oam-pm bin-group 20 bin-type fdr bin 2 lower-bound 6500
+/configure oam-pm bin-group 20 bin-type fdr bin 3 lower-bound 8500
+/configure oam-pm bin-group 20 bin-type fdr bin 4 lower-bound 9250
+/configure oam-pm bin-group 20 bin-type fdr bin 5 lower-bound 10000
+/configure oam-pm bin-group 20 bin-type fdr bin 6 lower-bound 10500
+/configure oam-pm bin-group 20 bin-type fdr bin 7 lower-bound 11000
+/configure oam-pm bin-group 20 bin-type fdr bin 8 lower-bound 12500
+/configure oam-pm bin-group 20 bin-type fdr bin 9 lower-bound 20000
+/configure oam-pm bin-group 30 admin-state enable
+/configure oam-pm bin-group 30 bin-type ifdv bin 1 lower-bound 1000
+/configure oam-pm bin-group 30 bin-type ifdv bin 2 lower-bound 6500
+/configure oam-pm bin-group 30 bin-type ifdv bin 3 lower-bound 8500
+/configure oam-pm bin-group 30 bin-type ifdv bin 4 lower-bound 9250
+/configure oam-pm bin-group 30 bin-type ifdv bin 5 lower-bound 10000
+/configure oam-pm bin-group 30 bin-type ifdv bin 6 lower-bound 10500
+/configure oam-pm bin-group 30 bin-type ifdv bin 7 lower-bound 11000
+/configure oam-pm bin-group 30 bin-type ifdv bin 8 lower-bound 12500
+/configure oam-pm bin-group 30 bin-type ifdv bin 9 lower-bound 20000
+
+/configure system security keychains keychain "ISIS-AUTH" description "ISIS-KEYCHAIN"
+/configure system security keychains keychain "ISIS-AUTH" receive entry 10 authentication-key FUjKBmtfApzPRNgQlMs5
+/configure system security keychains keychain "ISIS-AUTH" receive entry 10 algorithm hmac-sha-256
+/configure system security keychains keychain "ISIS-AUTH" receive entry 10 begin-time 2024-12-31T12:00:00.0Z
+/configure system security keychains keychain "ISIS-AUTH" receive entry 10 tolerance 600
+/configure system security keychains keychain "ISIS-AUTH" receive entry 20 authentication-key IE77Y2GcWjrfj4HmcsgX
+/configure system security keychains keychain "ISIS-AUTH" receive entry 20 algorithm hmac-sha-256
+/configure system security keychains keychain "ISIS-AUTH" receive entry 20 begin-time 2025-07-31T13:00:00.0Z
+/configure system security keychains keychain "ISIS-AUTH" receive entry 20 tolerance 600
+/configure system security keychains keychain "ISIS-AUTH" send entry 10 authentication-key FUjKBmtfApzPRNgQlMs5
+/configure system security keychains keychain "ISIS-AUTH" send entry 10 algorithm hmac-sha-256
+/configure system security keychains keychain "ISIS-AUTH" send entry 10 begin-time 2024-12-31T12:00:00.0Z
+/configure system security keychains keychain "ISIS-AUTH" send entry 20 authentication-key IE77Y2GcWjrfj4HmcsgX
+/configure system security keychains keychain "ISIS-AUTH" send entry 20 algorithm hmac-sha-256
+/configure system security keychains keychain "ISIS-AUTH" send entry 20 begin-time 2025-07-31T13:00:00.0Z
+
+
+# RSVP KeyChain Template
+/configure system security keychains keychain "RSVP-KEYCHAIN" description "RSVP-IXR-KEYCHAIN"
+/configure system security keychains keychain "RSVP-KEYCHAIN" receive entry 10 authentication-key WHIMfqJRDPv3mwBrssxe
+/configure system security keychains keychain "RSVP-KEYCHAIN" receive entry 10 algorithm hmac-sha-256
+/configure system security keychains keychain "RSVP-KEYCHAIN" receive entry 10 begin-time 2025-12-01T01:00:00.0+13:00
+/configure system security keychains keychain "RSVP-KEYCHAIN" receive entry 20 authentication-key 2KLS1bulQjJ7MHpAWgJ3
+/configure system security keychains keychain "RSVP-KEYCHAIN" receive entry 20 algorithm hmac-sha-256
+/configure system security keychains keychain "RSVP-KEYCHAIN" receive entry 20 begin-time 2026-01-01T01:00:00.0+13:00
+/configure system security keychains keychain "RSVP-KEYCHAIN" send entry 10 authentication-key WHIMfqJRDPv3mwBrssxe
+/configure system security keychains keychain "RSVP-KEYCHAIN" send entry 10 algorithm hmac-sha-256
+/configure system security keychains keychain "RSVP-KEYCHAIN" send entry 10 begin-time 2025-12-01T01:00:00.0+13:00
+/configure system security keychains keychain "RSVP-KEYCHAIN" send entry 20 authentication-key 2KLS1bulQjJ7MHpAWgJ3
+/configure system security keychains keychain "RSVP-KEYCHAIN" send entry 20 algorithm hmac-sha-256
+/configure system security keychains keychain "RSVP-KEYCHAIN" send entry 20 begin-time 2026-01-01T01:00:00.0+13:00
+
+
+
+# QoS Template
+delete /configure qos ingress-classification-policy "SHARED-INGRESS-CLASSIFICATION" dot1p-fc-map "SHARED-ING-FC-DOT1P-MAP"
+delete /configure qos ingress-classification-policy "SHARED-INGRESS-CLASSIFICATION" dscp-fc-map "SHARED-ING-FC-DSCP-MAP"
+delete /configure qos ingress-classification-policy "SHARED-INGRESS-CLASSIFICATION" lsp-exp-fc-map "SHARED-ING-FC-EXP-MAP"
+delete /configure qos network-ingress "SHARED-NW-INGRESS-POLICERS" ingress-classification-policy "SHARED-INGRESS-CLASSIFICATION"
+
+
+# Ingress QoS
+/configure qos ingress-classification-policy "NW-INGRESS-CLASSIFICATION" description NW-INGRESS-CLASSIFICATION
+/configure qos ingress-classification-policy "NW-INGRESS-CLASSIFICATION" lsp-exp-fc-map "NW-ING-EXP-FC-MAP"
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" default-action fc be
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" default-action profile out
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 0 fc be
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 0 profile out
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 1 fc l2
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 1 profile out
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 2 fc af
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 2 profile in
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 3 fc l1
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 3 profile in
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 4 fc h2
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 4 profile in
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 5 fc ef
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 5 profile in
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 6 fc h1
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 6 profile in
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 7 fc nc
+/configure qos lsp-exp-fc-map "NW-ING-EXP-FC-MAP" lsp-exp 7 profile in
+delete /configure qos network-ingress "NW-INGRESS-POLICERS"
+/configure qos network-ingress "NW-INGRESS-POLICERS" description "SHARED Ingress NW Router Interface POLICERS"
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer-allocation per-fc
+/configure qos network-ingress "NW-INGRESS-POLICERS" ingress-classification-policy "NW-INGRESS-CLASSIFICATION"
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 1 stat-mode offered-profile-with-discards
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 1 adaptation-rule pir closest
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 1 adaptation-rule cir closest
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 1 rate pir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 2 cbs auto
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 2 mbs auto
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 2 stat-mode offered-profile-with-discards
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 2 adaptation-rule pir closest
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 2 adaptation-rule cir closest
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 2 rate pir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 2 rate cir 0
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 3 cbs auto
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 3 mbs auto
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 3 stat-mode offered-profile-with-discards
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 3 adaptation-rule pir closest
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 3 adaptation-rule cir closest
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 3 rate pir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 3 rate cir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 4 cbs auto
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 4 mbs auto
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 4 stat-mode offered-profile-with-discards
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 4 adaptation-rule pir closest
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 4 adaptation-rule cir closest
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 4 rate pir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 4 rate cir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 5 cbs auto
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 5 rate pir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 5 rate cir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 6 rate pir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 6 rate cir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 7 rate pir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 7 rate cir max
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 8 rate pir 100000
+/configure qos network-ingress "NW-INGRESS-POLICERS" policer 8 rate cir 100000
+
+# Egress Port QoS
+delete /configure qos port-qos-policy "NW-PORT-QOS"
+delete /configure qos port-qos-policy "SHARED-ACC-NW-PORT-QOS"
+/configure qos port-qos-policy "PORT-QOS" description "NETWORK-&-SERVICE-EGRESS-PORT-QOS"
+/configure qos port-qos-policy "PORT-QOS" fc be queue 1
+/configure qos port-qos-policy "PORT-QOS" fc l2 queue 2
+/configure qos port-qos-policy "PORT-QOS" fc af queue 3
+/configure qos port-qos-policy "PORT-QOS" fc l1 queue 4
+/configure qos port-qos-policy "PORT-QOS" fc h2 queue 5
+/configure qos port-qos-policy "PORT-QOS" fc ef queue 6
+/configure qos port-qos-policy "PORT-QOS" fc h1 queue 7
+/configure qos port-qos-policy "PORT-QOS" fc nc queue 8
+/configure qos port-qos-policy "PORT-QOS" queue 1 queue-mgmt "default"
+/configure qos port-qos-policy "PORT-QOS" queue 1 wrr-weights 1
+/configure qos port-qos-policy "PORT-QOS" queue 1 scheduler-mode wfq pir-weight 1
+/configure qos port-qos-policy "PORT-QOS" queue 1 scheduler-mode wfq percent-rate pir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 2 queue-mgmt "default"
+/configure qos port-qos-policy "PORT-QOS" queue 2 wrr-weights 1
+/configure qos port-qos-policy "PORT-QOS" queue 2 scheduler-mode wfq pir-weight 2
+/configure qos port-qos-policy "PORT-QOS" queue 2 scheduler-mode wfq percent-rate pir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 3 queue-mgmt "default"
+/configure qos port-qos-policy "PORT-QOS" queue 3 wrr-weights 1
+/configure qos port-qos-policy "PORT-QOS" queue 3 scheduler-mode wfq pir-weight 3
+/configure qos port-qos-policy "PORT-QOS" queue 3 scheduler-mode wfq percent-rate pir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 3 scheduler-mode wfq percent-rate cir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 4 queue-mgmt "default"
+/configure qos port-qos-policy "PORT-QOS" queue 4 wrr-weights 1
+/configure qos port-qos-policy "PORT-QOS" queue 4 scheduler-mode wfq pir-weight 4
+/configure qos port-qos-policy "PORT-QOS" queue 4 scheduler-mode wfq percent-rate pir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 4 scheduler-mode wfq percent-rate cir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 5 queue-mgmt "default"
+/configure qos port-qos-policy "PORT-QOS" queue 5 wrr-weights 1
+/configure qos port-qos-policy "PORT-QOS" queue 5 scheduler-mode wfq pir-weight 5
+/configure qos port-qos-policy "PORT-QOS" queue 5 scheduler-mode wfq percent-rate pir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 5 scheduler-mode wfq percent-rate cir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 6 queue-mgmt "default"
+/configure qos port-qos-policy "PORT-QOS" queue 6 wrr-weights 1
+/configure qos port-qos-policy "PORT-QOS" queue 6 scheduler-mode wfq pir-weight 6
+/configure qos port-qos-policy "PORT-QOS" queue 6 scheduler-mode wfq percent-rate pir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 6 scheduler-mode wfq percent-rate cir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 7 queue-mgmt "default"
+/configure qos port-qos-policy "PORT-QOS" queue 7 wrr-weights 1
+/configure qos port-qos-policy "PORT-QOS" queue 7 low-latency true
+/configure qos port-qos-policy "PORT-QOS" queue 7 scheduler-mode wfq pir-weight 7
+/configure qos port-qos-policy "PORT-QOS" queue 7 scheduler-mode wfq percent-rate pir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 7 scheduler-mode wfq percent-rate cir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 8 queue-mgmt "default"
+/configure qos port-qos-policy "PORT-QOS" queue 8 wrr-weights 1
+/configure qos port-qos-policy "PORT-QOS" queue 8 low-latency true
+/configure qos port-qos-policy "PORT-QOS" queue 8 scheduler-mode wfq pir-weight 8
+/configure qos port-qos-policy "PORT-QOS" queue 8 scheduler-mode wfq percent-rate pir 100.0
+/configure qos port-qos-policy "PORT-QOS" queue 8 scheduler-mode wfq percent-rate cir 100.0
+/configure qos port-qos-policy "PORT-QOS" wrr-weights 1 mc-weight 1
+/configure qos port-qos-policy "PORT-QOS" wrr-weights 1 uc-weight 1
+
+
+
+
+
+
+
+
+/configure system fp resource-allocation policer-and-statistics-override admin-state enable
+/configure system fp resource-allocation policer-and-statistics-override bank dual-mode-16k-bank-3 application group 1
+/configure system fp resource-allocation policer-and-statistics-override bank dual-mode-16k-bank-3 application binding statistics
+/configure system fp resource-allocation policer-and-statistics-override bank dual-mode-16k-bank-4 application group 3
+/configure system fp resource-allocation policer-and-statistics-override bank dual-mode-16k-bank-4 application binding statistics
+/configure system fp resource-allocation policer-and-statistics-override application-group group 1 policers application per-fc-unicast-broadcast-unknown-multicast scale 0
+/configure system fp resource-allocation policer-and-statistics-override application-group group 1 policers application per-fc-unicast-multipoint scale 4
+/configure system fp resource-allocation policer-and-statistics-override application-group group 1 policers application per-fc scale 12
+/configure system fp resource-allocation policer-and-statistics-override application-group group 1 statistics application fc-policers scale 16
+/configure system fp resource-allocation policer-and-statistics-override application-group group 3 statistics application shared-policers scale 16
+
+
+# SAR General Template
+#--------------------------------------------------
+if mda-type a8-1gb-v3-sfp
+    configure card 1 mda 1 network ingress fabric-policy 25
+if mda-type a6-eth-10G
+    configure card 1 mda 1 network ingress fabric-policy 100
+
+#twamp    
+config
+    router
+        twamp-light
+            reflector 64364 create
+               description <<“description-string”>>
+                  prefix <<SENDER Prefix/32>> create   
+                    description <<“description-string”>>
+                       no shutdown   
+                         exit all
+
+
+#RSVP_TE AUTH
+configure system security
+           keychain "RSVP-KEYCHAIN"
+                description "RSVP-IXR-KEYCHAIN"
+                direction
+                    uni
+                        send
+                           entry 10 key WHIMfqJRDPv3mwBrssxe algorithm hmac-sha-256
+                               begin-time 2025/12/01 00:00 
+                           exit
+                           entry 20 key 2KLS1bulQjJ7MHpAWgJ3 algorithm hmac-sha-256
+                                begin-time 2026/01/01 00:00 
+                            exit
+                        exit
+                        receive
+                           entry 10 key WHIMfqJRDPv3mwBrssxe algorithm hmac-sha-256
+                                begin-time 2025/12/01 00:00 
+                                tolerance 600
+                            exit
+                           entry 20 key 2KLS1bulQjJ7MHpAWgJ3 algorithm hmac-sha-256
+                                begin-time 2026/01/01 00:00
+                                tolerance 600
+                            exit
+                        exit
+                    exit
+                exit
+                no shutdown
+            exit
+exit all
+admin save
+
+
+#Router General-----------------------------------------
+
+/configure system
+     load-balancing
+         lsr-load-balancing lbl-ip
+         system-ip-load-balancing
+     exit
+/configure
+    router Base
+        isis <<ISIS-INSTANCE-ID>>         
+            level-capability level-2       #Use ISIS Level 2 for Access Ring
+            area-id <<ISIS-AREA-ID>>       
+            auth-keychain <<ISIS-KEYCHAIN-NAME>> #see section 6.4.7.5 for ISIS Key Chain
+            traffic-engineering            #Enable Traffic Engineering to advertise
+                                            traffic engineering information over   
+                                            ISIS routing for SR-TE 
+            reference-bandwidth 100000000  #Use Reference Bandwidth to support
+                                            1 Tbps Interface
+            level 2                        
+                wide-metrics-only          #To support large scale ISIS routing
+            exit
+            timers
+                spf-wait <<SPF-WAIT>> spf-initial-wait <<SPF-INITIAL-WAIT>> spf-second-wait <<SPF-SECOND-WAIT>>            
+            interface "system"
+                passive
+                no shutdown
+            exit
+            interface "<<NETWORK-INTERFACE-NAME>>"
+                interface-type point-to-point 
+                bfd-enable ipv4
+                no shutdown
+            exit
+            no shutdown
+        exit
+/configure
+    router
+        sgt-qos
+            application rsvp dscp nc2
+            application ptp dscp nc2
+            dscp nc2 fc nc
+        exit
+    exit
+exit
+
+		
+# SAR CLOCK and SyncE-------------------------------------
+        ptp
+            clock csm
+                profile g8275dot1-2014
+                clock-type boundary
+                port 1/1/1 create
+                    master-only false
+                    no shutdown
+                exit
+                no shutdown
+            exit
+        exit
+        sync-if-timing
+            ql-selection
+            ref-order ref1 ref2 external
+            ref1
+                source-port 1/1/1
+                no shutdown
+            exit
+            revert
+        exit
+
+#SAR Dry contact--------------------------------------
+/configure external-alarms
+    input alarm.d-1
+        shutdown
+        name "Pdu-fuse-fail"
+        description "SDNRTM001:AUX-PDU-FUSE-FAIL"
+    exit
+    input alarm.d-2
+        shutdown
+        name "Cabinet Door"
+        description "SDNRTM001:CABINET-DOOR-OPEN"
+    exit
+    input alarm.d-3
+        shutdown
+        name "GPS Major"
+        description "SDNRTM001:GPS-MAJOR-ALARM"
+    exit
+    input alarm.d-4
+        shutdown
+        name "GPS Minor"
+        description "SDNRTM001:GPS-MINOR-ALARM"
+    exit
+exit all
+
+#SAR QoS Templates---------------------------------
+
+            egress
+                fc af
+                    lsp-exp-in-profile 2
+                exit
+                fc be
+                    lsp-exp-out-profile 0
+                exit
+                fc ef
+                    lsp-exp-in-profile 5
+                exit
+                fc h2
+                    lsp-exp-in-profile 4
+                exit
+                fc l1
+                    lsp-exp-in-profile 3
+                exit
+                fc l2
+                    lsp-exp-out-profile 1
+                exit
+                fc nc
+                    dscp-in-profile nc2
+                    lsp-exp-in-profile 7
+                exit
+                fc h1
+                    lsp-exp-in-profile 6
+                exit
+            exit
+        exit
+
+/configure port 1/1/1 ethernet network no queue-policy
+/configure card 1 mda 1 network ingress no queue-policy
+/configure qos no network-queue "4000"
+
+/configure qos network-queue 4000 create
+            description "Transpower_Network_Queues"
+            queue 1 create
+                rate 100 cir 0
+            exit
+            queue 2 expedite create
+                rate 100 cir 0 
+            exit
+            queue 3 expedite create
+                rate 100 cir 100 
+            exit
+            queue 4 expedite create
+                rate 100 cir 100 
+            exit
+            queue 5 expedite create
+                rate 100 cir 100 
+            exit
+            queue 6 expedite create
+                rate 100 cir 100 
+            exit
+            queue 7 expedite create
+                rate 100 cir 100 
+                mbs 0.02
+                cbs 0.02 
+            exit
+            queue 8 expedite create
+                rate 10 cir 10
+                mbs 0.04
+                cbs 0.04 
+            exit
+            fc be create
+                queue 1
+            exit
+            fc l2 create
+                queue 2
+            exit
+            fc af create
+                queue 3
+            exit
+            fc l1 create
+                queue 4
+            exit
+            fc h2 create
+                queue 5
+            exit
+            fc ef create
+                queue 6
+            exit
+            fc h1 create
+                queue 7
+            exit
+            fc nc create
+                queue 8
+            exit
+
+
+/configure port 1/1/1 ethernet network queue-policy "4000"
+/configure card 1 mda 1 network ingress queue-policy "4000"
+
+
+
+

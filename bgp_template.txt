@@ -1,0 +1,240 @@
+
+# BGP AUTH Template=============================================================
+# on all BGP routers
+
+/configure system security keychains keychain "IBGP-AUTH" description "iBGP Keychain for Authentication"
+/configure system security keychains keychain "IBGP-AUTH" tcp-option-number receive tcp-ao
+/configure system security keychains keychain "IBGP-AUTH" tcp-option-number send tcp-ao
+/configure system security keychains keychain "IBGP-AUTH" receive entry 10 authentication-key "sJeGnNyiD6i48YutoJYLxZ1ls9ltaeo+ZaEURyNqvZihd4o7 hash2"
+/configure system security keychains keychain "IBGP-AUTH" receive entry 10 algorithm aes-128-cmac-96
+/configure system security keychains keychain "IBGP-AUTH" receive entry 10 begin-time 2025-08-01T01:00:00.0+12:00
+/configure system security keychains keychain "IBGP-AUTH" receive entry 20 authentication-key "7r5mUoN+o01ui03tFmLHx2rpEIe1WSU5mSYzFC2DjPPLDMrt hash2"
+/configure system security keychains keychain "IBGP-AUTH" receive entry 20 algorithm aes-128-cmac-96
+/configure system security keychains keychain "IBGP-AUTH" receive entry 20 begin-time 2026-02-01T02:00:00.0+13:00
+/configure system security keychains keychain "IBGP-AUTH" send entry 10 authentication-key "sJeGnNyiD6i48YutoJYLxY2fBdDoRDR1Q4r2h7F/CVglhuWU hash2"
+/configure system security keychains keychain "IBGP-AUTH" send entry 10 algorithm aes-128-cmac-96
+/configure system security keychains keychain "IBGP-AUTH" send entry 10 begin-time 2025-08-01T01:00:00.0+12:00
+/configure system security keychains keychain "IBGP-AUTH" send entry 20 authentication-key "7r5mUoN+o01ui03tFmLHxzQPTJ9Rw0Qf9a41zaDLpIcR6Jof hash2"
+/configure system security keychains keychain "IBGP-AUTH" send entry 20 algorithm aes-128-cmac-96
+/configure system security keychains keychain "IBGP-AUTH" send entry 20 begin-time 2026-02-01T02:00:00.0+13:00
+
+/configure filter																		<---Check This - not yet done
+    match-list {
+        ip-prefix-list <<eBGP-BGP-LS-IP-Prefix-List-Name>> {
+            description "List Ips for the BGP sessions"
+            prefix "<<IP-PREFIX/MASK>>{ }
+        }
+    }
+    ip-filter <<CPM-filter>> {
+        description "This ip-filter is for control plane traffic destined for the CPM"
+        default-action drop
+        scope cpm
+        filter-id 1
+        ################## NETWORK FACING BGP ##################
+        entry xxx {
+            description "Base BGP DST"
+            match {
+                protocol tcp
+                src-ip {
+                    ip-prefix-list <<eBGP-BGP-LS-IP-Prefix-List-Name>>
+                }
+                dst-port {
+                    eq 179
+                }
+            }
+            action {
+                accept
+            }
+        }
+        entry 120 {
+            description "BGP Base SRC"
+            match {
+                protocol tcp
+                src-ip {
+                    ip-prefix-list <<eBGP-BGP-LS-IP-Prefix-List-Name>>                 }
+                src-port {
+                    eq 179
+                }
+            }
+            action {
+                accept
+            }
+        }
+
+# NI RR Clients=============================================================
+if bgp_model == ni_rr_client
+
+delete /configure router "Base" bgp
+/configure router "Base" bgp admin-state enable
+/configure router "Base" bgp authentication-keychain IBGP-AUTH
+/configure router "Base" bgp router-id {{system_ip}}
+/configure router "Base" bgp rapid-withdrawal true
+/configure router "Base" bgp peer-ip-tracking true
+/configure router "Base" bgp error-handling update-fault-tolerance true
+/configure router "Base" bgp rapid-update vpn-ipv4 true
+/configure router "Base" bgp rapid-update evpn true
+/configure router "Base" bgp group "TO-NI-RR" admin-state enable
+/configure router "Base" bgp group "TO-NI-RR" description "iBGP peering to RRs"
+/configure router "Base" bgp group "TO-NI-RR" type internal
+/configure router "Base" bgp group "TO-NI-RR" peer-as 65000
+/configure router "Base" bgp group "TO-NI-RR" local-address {{system_ip}}
+/configure router "Base" bgp group "TO-NI-RR" family vpn-ipv4 true
+/configure router "Base" bgp group "TO-NI-RR" family evpn true
+/configure router "Base" bgp neighbor "10.24.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.24.254.11" group "TO-NI-RR"
+/configure router "Base" bgp neighbor "10.48.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.48.254.11" group "TO-NI-RR"
+/configure router "Base" bgp neighbor "10.96.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.96.254.11" group "TO-NI-RR"
+
+# SI RR Clients=============================================================
+if bgp_model == si_rr_client
+
+delete /configure router "Base" bgp
+/configure router "Base" bgp admin-state enable
+/configure router "Base" bgp authentication-keychain IBGP-AUTH
+/configure router "Base" bgp router-id {{system_ip}}
+/configure router "Base" bgp rapid-withdrawal true
+/configure router "Base" bgp peer-ip-tracking true
+/configure router "Base" bgp error-handling update-fault-tolerance true
+/configure router "Base" bgp rapid-update vpn-ipv4 true
+/configure router "Base" bgp rapid-update evpn true
+/configure router "Base" bgp group "TO-SI-RR" admin-state enable
+/configure router "Base" bgp group "TO-SI-RR" description "iBGP peering to RRs"
+/configure router "Base" bgp group "TO-SI-RR" type internal
+/configure router "Base" bgp group "TO-SI-RR" peer-as 65000
+/configure router "Base" bgp group "TO-SI-RR" local-address {{system_ip}}
+/configure router "Base" bgp group "TO-SI-RR" family vpn-ipv4 true
+/configure router "Base" bgp group "TO-SI-RR" family evpn true
+/configure router "Base" bgp neighbor "10.192.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.192.254.11" group "TO-SI-RR"
+/configure router "Base" bgp neighbor "10.171.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.171.254.11" group "TO-SI-RR"
+/configure router "Base" bgp neighbor "10.165.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.165.254.11" group "TO-SI-RR"
+
+# NI RRs =============================================================
+
+if bgp_model == ni_rr
+
+if {{system_ip}} == "10.24.254.11":
+	rr_neigbor_1 == "10.48.254.11"
+	rr_neigbor_2 == "10.96.254.11"
+elif {{system_ip}} == "10.48.254.11":
+	rr_neigbor_1 == "10.24.254.11"
+	rr_neigbor_2 == "10.96.254.11"
+elif {{system_ip}} == "10.96.254.11":
+	rr_neigbor_1 == "10.24.254.11"
+	rr_neigbor_2 == "10.48.254.11"	
+
+delete /configure router "Base" bgp
+/configure router "Base" bgp admin-state enable
+/configure router "Base" bgp authentication-keychain IBGP-AUTH
+/configure router "Base" bgp peer-ip-tracking true
+/configure router "Base" bgp router-id {{system_ip}}
+/configure router "Base" bgp rapid-withdrawal true
+/configure router "Base" bgp error-handling update-fault-tolerance true
+/configure router "Base" bgp rapid-update vpn-ipv4 true
+/configure router "Base" bgp rapid-update evpn true
+
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" admin-state enable
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" description "iBGP Full mesh - peering with RRs"
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" type internal
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" peer-as 65000
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" local-address {{system_ip}}
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" family vpn-ipv4 true
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" family evpn true
+
+/configure router "Base" bgp group "TO-CLIENTS-NI" admin-state enable
+/configure router "Base" bgp group "TO-CLIENTS-NI" description "iBGP peer with NI RR Clients"
+/configure router "Base" bgp group "TO-CLIENTS-NI" type internal
+/configure router "Base" bgp group "TO-CLIENTS-NI" peer-as 65000
+/configure router "Base" bgp group "TO-CLIENTS-NI" local-address {{system_ip}}
+/configure router "Base" bgp group "TO-CLIENTS-NI" family vpn-ipv4 true
+/configure router "Base" bgp group "TO-CLIENTS-NI" family evpn true
+/configure router "Base" bgp group "TO-CLIENTS-NI" cluster cluster-id {{system_ip}}
+
+/configure router "Base" bgp neighbor "10.24.254.12" admin-state enable
+/configure router "Base" bgp neighbor "10.24.254.12" group "TO-CLIENTS-NI"
+/configure router "Base" bgp neighbor "10.48.254.12" admin-state enable
+/configure router "Base" bgp neighbor "10.48.254.12" group "TO-CLIENTS-NI"
+/configure router "Base" bgp neighbor "10.96.254.12" admin-state enable
+/configure router "Base" bgp neighbor "10.96.254.12" group "TO-CLIENTS-NI"
+/configure router "Base" bgp neighbor "10.133.254.12" admin-state enable
+/configure router "Base" bgp neighbor "10.133.254.12" group "TO-CLIENTS-NI"
+/configure router "Base" bgp neighbor "10.133.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.133.254.11" group "TO-CLIENTS-NI"
+
+/configure router "Base" bgp neighbor {{rr_neigbor_1}} admin-state enable
+/configure router "Base" bgp neighbor {{rr_neigbor_1}} group "TO-RR-iBGP-FULL-MESH"
+/configure router "Base" bgp neighbor {{rr_neigbor_2}} admin-state enable
+/configure router "Base" bgp neighbor {{rr_neigbor_2}} group "TO-RR-iBGP-FULL-MESH"
+/configure router "Base" bgp neighbor "10.192.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.192.254.11" group "TO-RR-iBGP-FULL-MESH"
+/configure router "Base" bgp neighbor "10.171.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.171.254.11" group "TO-RR-iBGP-FULL-MESH"
+/configure router "Base" bgp neighbor "10.165.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.165.254.11" group "TO-RR-iBGP-FULL-MESH"
+
+# SI RRs =============================================================
+
+if bgp_model == si_rr
+
+if {{system_ip}} == "10.192.254.11":
+	rr_neigbor_1 == "10.171.254.11"
+	rr_neigbor_2 == "10.165.254.11"
+elif {{system_ip}} == "10.165.254.11":
+	rr_neigbor_1 == "10.171.254.11"
+	rr_neigbor_2 == "10.192.254.11"
+elif {{system_ip}} == "10.171.254.11":
+	rr_neigbor_1 == "10.192.254.11"
+	rr_neigbor_2 == "10.165.254.11"	
+
+delete /configure router "Base" bgp
+/configure router "Base" bgp admin-state enable
+/configure router "Base" bgp authentication-keychain IBGP-AUTH
+/configure router "Base" bgp peer-ip-tracking true
+/configure router "Base" bgp router-id {{system_ip}}
+/configure router "Base" bgp rapid-withdrawal true
+/configure router "Base" bgp error-handling update-fault-tolerance true
+/configure router "Base" bgp rapid-update vpn-ipv4 true
+/configure router "Base" bgp rapid-update evpn true
+
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" admin-state enable
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" description "iBGP Full mesh - peering with RRs"
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" type internal
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" peer-as 65000
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" local-address {{system_ip}}
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" family vpn-ipv4 true
+/configure router "Base" bgp group "TO-RR-iBGP-FULL-MESH" family evpn true
+
+/configure router "Base" bgp group "TO-CLIENTS-SI" admin-state enable
+/configure router "Base" bgp group "TO-CLIENTS-SI" description "iBGP peer with SI RR Clients"
+/configure router "Base" bgp group "TO-CLIENTS-SI" type internal
+/configure router "Base" bgp group "TO-CLIENTS-SI" peer-as 65000
+/configure router "Base" bgp group "TO-CLIENTS-SI" local-address {{system_ip}}
+/configure router "Base" bgp group "TO-CLIENTS-SI" family vpn-ipv4 true
+/configure router "Base" bgp group "TO-CLIENTS-SI" family evpn true
+/configure router "Base" bgp group "TO-CLIENTS-SI" cluster cluster-id {{system_ip}}
+
+/configure router "Base" bgp neighbor "10.192.254.12" admin-state enable
+/configure router "Base" bgp neighbor "10.192.254.12" group "TO-CLIENTS-SI"
+/configure router "Base" bgp neighbor "10.165.254.12" admin-state enable
+/configure router "Base" bgp neighbor "10.165.254.12" group "TO-CLIENTS-SI"
+/configure router "Base" bgp neighbor "10.171.254.12" admin-state enable
+/configure router "Base" bgp neighbor "10.171.254.12" group "TO-CLIENTS-SI"
+/configure router "Base" bgp neighbor "10.238.254.12" admin-state enable
+/configure router "Base" bgp neighbor "10.238.254.12" group "TO-CLIENTS-SI"
+/configure router "Base" bgp neighbor "10.238.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.238.254.11" group "TO-CLIENTS-SI"
+
+/configure router "Base" bgp neighbor {{rr_neigbor_1}} admin-state enable
+/configure router "Base" bgp neighbor {{rr_neigbor_1}} group "TO-RR-iBGP-FULL-MESH"
+/configure router "Base" bgp neighbor {{rr_neigbor_2}} admin-state enable
+/configure router "Base" bgp neighbor {{rr_neigbor_2}} group "TO-RR-iBGP-FULL-MESH"
+/configure router "Base" bgp neighbor "10.24.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.24.254.11" group "TO-RR-iBGP-FULL-MESH"
+/configure router "Base" bgp neighbor "10.48.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.48.254.11" group "TO-RR-iBGP-FULL-MESH"
+/configure router "Base" bgp neighbor "10.96.254.11" admin-state enable
+/configure router "Base" bgp neighbor "10.96.254.11" group "TO-RR-iBGP-FULL-MESH"
